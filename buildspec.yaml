@@ -1,4 +1,5 @@
 version: 1
+game_engine: ringworld
 tag_space: 64M
 extend_limits: true
 scenarios:

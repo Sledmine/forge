@@ -2,17 +2,12 @@ package.preload["luna"] = nil
 package.loaded["luna"] = nil
 require "luna"
 require "chimeraCompat"()
-local blam = require "blam2"
 local script = require "script"
 local balltze = Balltze
 local engine = Engine
 local performance
 inspect = require "inspect"
 local logger = Balltze.logger
-
-assert(require "structures.tag.globals")
-assert(require "structures.object.biped")
-assert(require "structures.tag.weaponHudInterface")
 
 DebugMode = true
 DebugLuaMemory = false
@@ -66,8 +61,7 @@ function PluginOnGameStart()
     script.setReferenceContext(require "forgeIsland.main")
     local commands = require "forge.commands"
     for command, data in pairs(commands) do
-        -- local command = command:replace("debug_", "")
-        logger.debug("Registering command \"{}\" with help \"{}\"", command, data.help)
+        -- logger.debug("Registering command \"{}\" with help \"{}\"", command, data.help)
         balltze.registerCommand(command, data.description, data.help, data.save or false,
                                 data.minArgs or 0, data.maxArgs or 0, true, true, function(args)
             -- Balltze.logger.debug("{}", inspect(args))
