@@ -118,7 +118,7 @@ function Balltze.loadSettings() end
 ---@overload fun(eventName: "object_damage", callbackFunction: fun(event: ObjectDamageEvent), priority?: EventListenerPriority): EventListener
 function Balltze.addEventListener(eventName, callbackFunction, priority) end
 
--- Remove every listener subscribed to a named event (across all plugins, not just the caller)
+-- Remove every listener the calling plugin subscribed to a named event
 ---@param eventName string
 function Balltze.removeEventListeners(eventName) end
 
@@ -157,6 +157,32 @@ function BalltzeTimestamp:reset() end
 ---@return BalltzeTimestamp
 function Balltze.createTimestamp() end
 
+---@class BalltzeBezierCurve
+local BalltzeBezierCurve = {}
+
+-- Value between initialValue and finalValue at progress t (0-1), eased by the curve
+---@param initialValue number
+---@param finalValue number
+---@param t number
+---@param reverse? boolean Evaluate from the end of the curve; defaults to false
+---@return number
+function BalltzeBezierCurve:getPoint(initialValue, finalValue, t, reverse) end
+
+---@alias BalltzeBezierCurvePreset
+---| "linear"
+---| "ease in"
+---| "ease out"
+---| "ease in out"
+
+-- Cubic bezier easing curve from (0,0) to (1,1), like CSS cubic-bezier; x1 and x2 must be 0-1
+---@param x1 number
+---@param y1 number
+---@param x2 number
+---@param y2 number
+---@return BalltzeBezierCurve
+---@overload fun(preset: BalltzeBezierCurvePreset): BalltzeBezierCurve
+function Balltze.createBezierCurve(x1, y1, x2, y2) end
+
 ---@return string
 function Balltze.getClipboard() end
 
@@ -174,8 +200,9 @@ Balltze.network = {}
 -- only machine that can address anyone. Channels are named rather than tied to a plugin, so a
 -- server plugin and a client plugin agree on a name rather than on an identity.
 --
--- Payloads are binary strings of at most 508 bytes and are not fragmented, so anything longer
+-- Payloads are binary strings of at most 476 bytes and are not fragmented, so anything longer
 -- has to be split by the sender. Payloads from a client are untrusted; validate them.
+-- A machine without Balltze is disconnected by these messages; only send to players that spoke first.
 
 -- Listen for messages on a channel. senderPlayerIndex is nil when the server sent the message.
 ---@param channel string
@@ -192,7 +219,7 @@ function Balltze.network.send(channel, payload) end
 ---@param playerIndex integer
 ---@param channel string
 ---@param payload string
----@return boolean sent @false when not running as the server
+---@return boolean sent @false when not running as the server or the player does not exist
 function Balltze.network.sendToPlayer(playerIndex, channel, payload) end
 
 -- Send a payload to every machine. Server side.
@@ -229,6 +256,7 @@ function Balltze.filesystem.directoryExists(path) end
 ---@param path string
 ---@param data string
 ---@param append? boolean @default: false (truncate/overwrite)
+---@return boolean @whether the file was written
 function Balltze.filesystem.writeFile(path, data, append) end
 
 ---@param path string
@@ -318,6 +346,18 @@ function Balltze.memory.readInt32(address) end
 function Balltze.memory.readInt64(address) end
 
 ---@param address integer
+---@return integer
+function Balltze.memory.readUInt8(address) end
+
+---@param address integer
+---@return integer
+function Balltze.memory.readUInt16(address) end
+
+---@param address integer
+---@return integer
+function Balltze.memory.readUInt32(address) end
+
+---@param address integer
 ---@param value integer
 function Balltze.memory.writeInt8(address, value) end
 
@@ -332,6 +372,18 @@ function Balltze.memory.writeInt32(address, value) end
 ---@param address integer
 ---@param value integer
 function Balltze.memory.writeInt64(address, value) end
+
+---@param address integer
+---@param value integer
+function Balltze.memory.writeUInt8(address, value) end
+
+---@param address integer
+---@param value integer
+function Balltze.memory.writeUInt16(address, value) end
+
+---@param address integer
+---@param value integer
+function Balltze.memory.writeUInt32(address, value) end
 
 ---@param address integer
 ---@return number
