@@ -341,7 +341,7 @@ local function reflectVehicleSpawn(scenario, forgeReflection, tagPath, disable)
                 -- otherwise it will keep moving in the direction it was created due to physics
                 script.thread(function()
                     script.sleep(1)
-                    logger.debug("Scenario reflection: resetting velocity for vehicle object '{}'", objectName)
+                    --logger.debug("Scenario reflection: resetting velocity for vehicle object '{}'", objectName)
                     object.velocity.x = 0
                     object.velocity.y = 0
                     object.velocity.z = 0
