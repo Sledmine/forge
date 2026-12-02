@@ -37,6 +37,7 @@ script.startup(map.main)
 
 function map.loop()
     forge.controls()
+    forge.game()
 end
 script.continuous(map.loop)
 

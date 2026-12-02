@@ -18,6 +18,8 @@ local eulerToRotationVectors = rotation.eulerToRotationVectors
 local point = require "forge.math.point"
 local pointDistance = point.distance
 local abs = math.abs
+local scenarioReflection = require "forge.reflection"
+local hsc = require "hsc"
 
 component.callbacks()
 
@@ -84,6 +86,7 @@ local forge = {
         end
     },
     state = {
+        reflectionIds = {},
         ---@type table<integer, forgePlayerState>
         players = {},
         player = {
@@ -93,6 +96,29 @@ local forge = {
         rotationStep = 5
     },
 }
+
+---@class forgeScenarioReflection
+---@field x number
+---@field y number
+---@field z number
+---@field yaw number
+---@field pitch number
+---@field roll number
+---@field teamIndex number?
+---@field reflectionId integer?
+
+---@return boolean
+function forge.resetScenarioReflections()
+    return scenarioReflection.reset()
+end
+
+---@param objectHandleOrTagHandle ObjectHandle|integer|TagHandle|TagEntry
+---@param reflection forgeScenarioReflection
+---@param disable boolean?
+---@return boolean
+function forge.updateScenarioReflection(objectHandleOrTagHandle, reflection, disable)
+    return scenarioReflection.update(objectHandleOrTagHandle, reflection, disable)
+end
 
 ---Get player's state given a player index
 ---@param playerIndex integer
@@ -281,6 +307,18 @@ function forge.spawnForgeObject(tagHandle, position, opts)
         end
     end
 
+    local reflection = {
+        x = position.x,
+        y = position.y,
+        z = position.z,
+        yaw = opts and opts.euler and (tonumber(opts.euler.yaw) or 0) or 0,
+        pitch = opts and opts.euler and (tonumber(opts.euler.pitch) or 0) or 0,
+        roll = opts and opts.euler and (tonumber(opts.euler.roll) or 0) or 0,
+        teamIndex = 0,
+    }
+    if forge.updateScenarioReflection(handleValue, reflection) then
+        forge.state.reflectionIds[handleValue] = reflection.reflectionId
+    end
     return objectHandle
 end
 
@@ -448,10 +486,28 @@ local function detachAttachedObject(playerIndex, deleteObject)
         forge.state.player.highlightedObject = nil
     end
     if deleteObject and state.attachedObject then
-        local object = engine.object.getObject(state.attachedObject)
+        local objectHandle = state.attachedObject
+        local reflection = {
+            x = 0,
+            y = 0,
+            z = 0,
+            yaw = 0,
+            pitch = 0,
+            roll = 0,
+        }
+        local object = engine.object.getObject(objectHandle)
         if object then
-            engine.object.deleteObject(state.attachedObject)
+            local tagEntry = getTagEntry(object.tagHandle)
+            if tagEntry then
+                reflection.tagEntry = tagEntry
+                reflection.reflectionId = forge.state.reflectionIds[objectHandle]
+                if reflection.reflectionId then
+                    forge.updateScenarioReflection(objectHandle, reflection, true)
+                end
+            end
+            engine.object.deleteObject(objectHandle)
         end
+        forge.state.reflectionIds[objectHandle] = nil
     elseif state.attachedObject then
         setObjectHighlight(state.attachedObject, false)
     end
@@ -493,11 +549,26 @@ local function updateAttachedObjectFromCamera(playerIndex, playerBiped)
         distance = 0.5
     end
 
-    engine.object.setObjectPosition(state.attachedObject, {
+    local position = {
         x = bipedPosition.x + viewI * distance,
         y = bipedPosition.y + viewJ * distance,
         z = bipedPosition.z + viewK * distance
-    })
+    }
+    engine.object.setObjectPosition(state.attachedObject, position)
+
+    local reflection = {
+        x = position.x,
+        y = position.y,
+        z = position.z,
+        yaw = state.yaw,
+        pitch = state.pitch,
+        roll = state.roll,
+        teamIndex = 0,
+        reflectionId = forge.state.reflectionIds[state.attachedObject],
+    }
+    if forge.updateScenarioReflection(state.attachedObject, reflection) then
+        forge.state.reflectionIds[state.attachedObject] = reflection.reflectionId
+    end
 
     return true
 end
@@ -631,6 +702,8 @@ function forge.loadSavedMap(mapName)
 
     local loadedCount = 0
     local skippedCount = 0
+    forge.resetScenarioReflections()
+
     local mapObjects = forgeMap.objects
     if type(mapObjects) ~= "table" then
         logger.warning("Forge map {} does not contain a valid objects array", mapName)
@@ -660,6 +733,16 @@ function forge.loadSavedMap(mapName)
             })
             if objectHandle then
                 loadedCount = loadedCount + 1
+                local reflection = {
+                    x = tonumber(forgeObject.x) or 0,
+                    y = tonumber(forgeObject.y) or 0,
+                    z = tonumber(forgeObject.z) or 0,
+                    yaw = tonumber(forgeObject.yaw) or 0,
+                    pitch = tonumber(forgeObject.pitch) or 0,
+                    roll = tonumber(forgeObject.roll) or 0,
+                    teamIndex = tonumber(forgeObject.teamIndex) or 0,
+                }
+                forge.updateScenarioReflection(tagHandle, reflection)
             else
                 skippedCount = skippedCount + 1
             end
@@ -973,6 +1056,16 @@ function forge.controls()
                     end
                 end
             end)
+        end
+    end
+end
+
+function forge.game()
+    for vehicleLocationIndex = 1,33 do
+        local vehicleSlotName = "v" .. vehicleLocationIndex
+        if hsc.volume_test_object("vehicle_respawn_scan", vehicleSlotName) then
+            logger.warning("Forge: Vehicle slot {} has been respawned, re-creating object", vehicleSlotName)
+            hsc.object_create_anew(vehicleSlotName)
         end
     end
 end
