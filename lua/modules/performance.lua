@@ -347,9 +347,9 @@ balltze.addEventListener("frame", function()
         end
 
         -- Prevent drawing info in menus or when console is open
-        if console_is_open() then
-            return
-        end
+        --if console_is_open() then
+        --    return
+        --end
 
         local rootWidget = engine.uiWidget.getActiveWidget()
         local isPlayerOnMenu = rootWidget ~= nil

@@ -1,7 +1,6 @@
 package.preload["luna"] = nil
 package.loaded["luna"] = nil
 require "luna"
-require "chimeraCompat"()
 local script = require "script"
 local balltze = Balltze
 local engine = Engine
