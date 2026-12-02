@@ -242,10 +242,9 @@ function forge.spawnForgeObject(tagHandle, position, opts)
     end
     position = position or {x = 0, y = 0, z = 0}
     -- Ensure tag data flags (shadow) are set when available
-    local ok, tagData = pcall(function()
-        return getTagData(tagHandle, "scenery")
-    end)
-    if ok and tagData and tagData.flags then
+    local tagEntry = getTagEntry(tagHandle)
+    local tagData = tagEntry and getTagData(tagEntry.handle, "scenery")
+    if tagData and tagData.flags then
         tagData.flags.castShadowByDefault = true
     end
 
@@ -723,10 +722,12 @@ function forge.getAvailableForgeObjectsMenu()
     end
 
     local function walkTagCollection(tagCollectionHandle)
-        local ok, collectionData = pcall(function()
-            return getTagData(tagCollectionHandle, "tag_collection")
-        end)
-        if not ok or not collectionData or not collectionData.tagReferences then
+        if not tagCollectionHandle then
+            return
+        end
+        local collectionData = getTagData(tagCollectionHandle, "tag_collection")
+        if not collectionData or not collectionData.tagReferences or #collectionData.tagReferences == 0 then
+            logger.warning("Invalid tag collection data for handle: {}", tostring(tagCollectionHandle))
             return
         end
 
@@ -743,15 +744,18 @@ function forge.getAvailableForgeObjectsMenu()
                 goto continue
             end
 
-            local nestedOk, nestedCollectionData = pcall(function()
-                if tagHandle and tagHandle.value then
-                    return getTagData(tagHandle.value, "tag_collection")
-                end
-                return nil
-            end)
+            if not tagHandle or tagHandle:isNull() then
+                goto continue
+            end
 
-            if nestedOk and nestedCollectionData then
-                walkTagCollection(tagHandle.value)
+            local referenceTagEntry = getTagEntry(tagHandle)
+            if not referenceTagEntry then
+                addObjectPath(tagPath, tagHandle)
+                goto continue
+            end
+
+            if referenceTagEntry.group == "tag_collection" then
+                walkTagCollection(tagHandle)
             else
                 addObjectPath(tagPath, tagHandle)
             end
