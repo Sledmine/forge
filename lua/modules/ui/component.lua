@@ -107,18 +107,18 @@ function component.getLastFocusedWidgetHandle()
 end
 
 function component.callbacks()
-    ---@type any
+    ---@type UiWidgetDefinition?
     local editableWidgetTagData
     ---@type TagEntry?
     local editableWidgetTagEntry
     lastFocusedWidgetTagEntry = nil
 
     ---@param tagHandleValue integer
-    ---@param cancel? fun()
-    local function onWidgetFocus(tagHandleValue, cancel)
+    ---@param cancelEvent? fun()
+    local function onWidgetFocus(tagHandleValue, cancelEvent)
         if isBlockingInputEnabled then
-            if cancel then
-                cancel()
+            if cancelEvent then
+                cancelEvent()
             end
             return
         end
@@ -157,15 +157,20 @@ function component.callbacks()
                 if parentWidget then
                     local parentWidgetTagEntry = getTagEntry(parentWidget.definitionTagHandle.value)
                     assert(parentWidgetTagEntry, "Invalid parent widget tag")
-                    uiComponent = component.widgets[parentWidget.definitionTagHandle.value] --[[@as uiComponentSpinner|uiComponentList]]
+                    local parentComponent = component.widgets[parentWidgetTagEntry.handle.value] --[[@as uiComponentSpinner|uiComponentList]]
+                    if parentComponent then
+                        uiComponent = parentComponent
+                    else
+                        logger.warning("No parent component found for widget: {}", parentWidgetTagEntry.path)
+                    end
                 end
             end
 
             -- If the component has onScroll event or is a list, scroll it
             if uiComponent.events.onScroll or uiComponent.type == "list" then
                 -- logger.debug("Mouse scroll component {} with type {}", uiComponent.tag.path, uiComponent.type)
-                local mouse = core.getMouseState()
-                uiComponent:scroll(mouse.scroll, true)
+                local wheelScroll = engine.input.getMouseWheel()
+                uiComponent:scroll(wheelScroll, true)
             end
         end
     end
@@ -197,7 +202,7 @@ function component.callbacks()
             event:cancel()
             return
         end
-        -- logger.debug("Focused child widget: {}", getTagEntry(focusedChild.definitionTagHandle.value).path)
+        logger.debug("Focused child widget: {}", getTagEntry(focusedChild.definitionTagHandle.value).path)
 
         local previousWidgetHandle = focusedChild.definitionTagHandle.value
         local widgetListData = getWidgetDefinitionData(widgetListHandle)
@@ -254,7 +259,7 @@ function component.callbacks()
 
         local widgetTag = findNextWidget()
         if not widgetTag then
-            --logger.debug("No next widget found for event: " .. eventType)
+            logger.debug("No next widget found for event: " .. eventType)
             event:cancel()
             return
         end
@@ -262,11 +267,16 @@ function component.callbacks()
         onWidgetFocus(widgetTag.handle.value)
     end
 
+    balltze.addEventListener("player_input", function(event)
+        -- logger.debug("{}", tostring(event:getKeyCode()))
+    end)
+
     balltze.addEventListener("frame", function()
         local widget = engine.uiWidget.getActiveWidget()
         if widget and lastFocusedWidgetTagEntry then
             -- local mouse = core.getMouseState()
             local mouseWheelScroll = engine.input.getMouseWheel()
+            -- logger.debug(mouseWheelScroll)
             if mouseWheelScroll ~= 0 then
                 onMouseScroll(lastFocusedWidgetTagEntry.handle.value)
             end
@@ -325,7 +335,7 @@ function component.callbacks()
                 previousWidgetTag = widgetTagEntry
             end
 
-            local widgetCount = #widgetTagData.childWidgets
+            local widgetCount = #(widgetTagData.childWidgets or {})
             if widgetCount > 0 then
                 local optionsWidgetRef = widgetTagData.childWidgets[widgetCount]
                 if hasTagReference(optionsWidgetRef.widgetTag) then
@@ -371,6 +381,7 @@ function component.callbacks()
         end
 
         if isBlockingInputEnabled then
+            -- logger.debug("Input is blocked, canceling event: " .. eventType .. " for widget: " .. tagEntry.path)
             event:cancel()
             return
         end
@@ -462,9 +473,6 @@ function component.callbacks()
     end)
 
     balltze.addEventListener("player_input", function(event)
-        if console_is_open() then
-            return
-        end
         if not (editableWidgetTagData and editableWidgetTagEntry) then
             return
         end
@@ -488,7 +496,7 @@ function component.callbacks()
         end
 
         local currentComponent = component.widgets[editableWidgetTagEntry.handle.value]
-        if editableWidgetTagData.name:find "password" then
+        if editableWidgetTagData.flags1.password then
             core.setStringToWidget(text, {
                 handleValue = editableWidgetTagEntry.handle.value,
                 widgetDefinition = editableWidgetTagData
@@ -557,20 +565,46 @@ end
 ---@param self uiComponent
 ---@return string
 function component.getText(self)
-    return core.getStringFromWidget({
-        handleValue = self.handleValue,
-        widgetDefinition = self.widgetDefinition
-    })
+    local hasUnicodeString =
+        not self.widgetDefinition.textLabelUnicodeStringsList.tagHandle:isNull()
+    if hasUnicodeString and not self.widgetDefinition.flags1.editable then
+        return core.getStringFromWidget({
+            handleValue = self.handleValue,
+            widgetDefinition = self.widgetDefinition
+        })
+    end
+    local ok, text = pcall(engine.uiWidget.getText, findWidgetByDefinition(self.handleValue))
+    return ok and text or ""
 end
 
 ---@param self uiComponent
 ---@param text string
 ---@param mask? string
-function component.setText(self, text, mask)
-    core.setStringToWidget(text, {
-        handleValue = self.handleValue,
-        widgetDefinition = self.widgetDefinition
-    }, mask)
+---@param length? integer
+function component.setText(self, text, mask, length)
+    local hasUnicodeString =
+        not self.widgetDefinition.textLabelUnicodeStringsList.tagHandle:isNull()
+    self.widgetDefinition.flags1.password = false
+    if mask then
+        self.widgetDefinition.flags1.password = true
+    end
+    if hasUnicodeString and not self.widgetDefinition.flags1.editable then
+        core.setStringToWidget(text, {
+            handleValue = self.handleValue,
+            widgetDefinition = self.widgetDefinition
+        }, mask)
+    else
+        local widget = findWidgetByDefinition(self.handleValue)
+        if not widget then
+            logger.error("No widget found for component: " .. self.tag.path)
+            return
+        end
+        if length then
+            text = text:sub(1, length)
+            engine.uiWidget.setTextMaxLength(widget, length)
+        end
+        pcall(engine.uiWidget.setText, widget, text)
+    end
 end
 
 ---@param self uiComponent
@@ -760,7 +794,7 @@ end
 
 ---@param self uiComponent
 function component.setBitmapIndex(self, index)
-    core.setWidgetValues(self.handleValue, {bitmapIndex = index - 1}, true)
+    core.setWidgetValues(self.handleValue, {animationData = {currentFrameIndex = index - 1}}, true)
 end
 
 ---@param self uiComponent
@@ -789,12 +823,21 @@ end
 
 ---@param blockInput boolean
 function component.blockInput(blockInput)
+    logger.debug("Blocking Input: {}", tostring(blockInput))
     isBlockingInputEnabled = blockInput == true
 end
 
 ---@param self uiComponent
 function component.launch(self)
     engine.uiWidget.launchWidget(self.handleValue)
+end
+
+---@param self uiComponent
+function component.focus(self)
+    local widget = findWidgetByDefinition(self.handleValue)
+    if widget then
+        engine.uiWidget.focusWidget(widget)
+    end
 end
 
 component.open = component.launch

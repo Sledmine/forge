@@ -91,7 +91,7 @@ function core.getWidgetValues(widgetTagId)
 end
 
 local function setWidgetValuesDOMSafe(widgetTagHandle, values)
-    --logger.debug("Attempting to set widget values for widgetTagHandle: " .. tostring(widgetTagHandle))
+    -- logger.debug("Attempting to set widget values for widgetTagHandle: " .. tostring(widgetTagHandle))
     -- Verify there is a widget loaded in the DOM
     local isWidgetPresent, widget = pcall(core.findWidgetByDefinition, widgetTagHandle)
     if isWidgetPresent and widget then
@@ -162,18 +162,6 @@ function core.getScreenResolution()
     return width, height
 end
 
-local mouseInputAddress = 0x64C73C
-function core.getMouseState()
-    return {
-        right = read_int(mouseInputAddress),
-        up = read_int(mouseInputAddress + 4),
-        scroll = read_byte(mouseInputAddress + 8),
-        leftClick = read_byte(mouseInputAddress + 12),
-        scrollClick = read_byte(mouseInputAddress + 13),
-        rightClick = read_byte(mouseInputAddress + 14)
-    }
-end
-
 local widgetCursorGlobals = 0x499E19
 function core.getWidgetCursorPosition()
     local cursorGlobals = read_dword(widgetCursorGlobals)
@@ -220,31 +208,34 @@ function core.getStringFromWidget(widgetTarget, widgetDefinition)
         activeWidgetDefinition.textLabelUnicodeStringsList.tagHandle and
         not activeWidgetDefinition.textLabelUnicodeStringsList.tagHandle:isNull() then
         stringsData = getTagData(activeWidgetDefinition.textLabelUnicodeStringsList.tagHandle.value,
-                                        "unicode_string_list")
+                                 "unicode_string_list")
     end
 
     -- Fallback to first child widget when parent does not expose its own text list.
-    if not stringsData and activeWidgetDefinition.childWidgets and #activeWidgetDefinition.childWidgets > 0 then
+    if not stringsData and activeWidgetDefinition.childWidgets and
+        #activeWidgetDefinition.childWidgets > 0 then
         local childWidgetTag = activeWidgetDefinition.childWidgets[1].widgetTag
         if childWidgetTag and childWidgetTag.tagHandle and not childWidgetTag.tagHandle:isNull() then
-            local childWidgetDefinition = getTagData(childWidgetTag.tagHandle.value, "ui_widget_definition")
+            local childWidgetDefinition = getTagData(childWidgetTag.tagHandle.value,
+                                                     "ui_widget_definition")
             if childWidgetDefinition and childWidgetDefinition.unicodeStringListTag and
                 childWidgetDefinition.unicodeStringListTag.tagHandle and
                 not childWidgetDefinition.unicodeStringListTag.tagHandle:isNull() then
                 stringsData = getTagData(childWidgetDefinition.unicodeStringListTag.tagHandle.value,
-                                                "unicode_string_list")
+                                         "unicode_string_list")
                 activeWidgetDefinition = childWidgetDefinition
             end
         end
     end
 
     if stringsData then
-        local stringReference = stringsData.stringReferences[activeWidgetDefinition.stringListIndex + 1]
+        local stringReference =
+            stringsData.stringReferences[activeWidgetDefinition.stringListIndex + 1]
         local stringAddress = stringReference.string.pointer
         local output = ""
         local i = 0
         while true do
-            local char = read_string(stringAddress + i * 0x2)
+            local char = balltze.memory.readString8(stringAddress + i * 0x2)
             if not char or char == "" then
                 break
             end
@@ -265,6 +256,7 @@ end
 ---@param maxCharacters? integer
 ---@param widgetDefinition? UiWidgetDefinition
 function core.setStringToWidget(text, widgetTarget, mask, maxCharacters, widgetDefinition)
+    local text = tostring(text)
     local widgetTagId = widgetTarget
     if type(widgetTarget) == "table" then
         widgetTagId = widgetTarget.handleValue
@@ -282,20 +274,24 @@ function core.setStringToWidget(text, widgetTarget, mask, maxCharacters, widgetD
     if activeWidgetDefinition.textLabelUnicodeStringsList and
         activeWidgetDefinition.textLabelUnicodeStringsList.tagHandle and
         not activeWidgetDefinition.textLabelUnicodeStringsList.tagHandle:isNull() then
-        unicodeStringsData = getTagData(activeWidgetDefinition.textLabelUnicodeStringsList.tagHandle.value,
-                                        "unicode_string_list")
+        unicodeStringsData = getTagData(
+                                 activeWidgetDefinition.textLabelUnicodeStringsList.tagHandle.value,
+                                 "unicode_string_list")
     end
 
     -- Fallback to first child widget when parent does not expose its own text list
-    if not unicodeStringsData and activeWidgetDefinition.childWidgets and #activeWidgetDefinition.childWidgets > 0 then
+    if not unicodeStringsData and activeWidgetDefinition.childWidgets and
+        #activeWidgetDefinition.childWidgets > 0 then
         local childWidgetTag = activeWidgetDefinition.childWidgets[1].widgetTag
         if childWidgetTag and childWidgetTag.tagHandle and not childWidgetTag.tagHandle:isNull() then
-            local childWidgetDefinition = getTagData(childWidgetTag.tagHandle.value, "ui_widget_definition")
+            local childWidgetDefinition = getTagData(childWidgetTag.tagHandle.value,
+                                                     "ui_widget_definition")
             if childWidgetDefinition and childWidgetDefinition.unicodeStringListTag and
                 childWidgetDefinition.unicodeStringListTag.tagHandle and
                 not childWidgetDefinition.unicodeStringListTag.tagHandle:isNull() then
-                unicodeStringsData = getTagData(childWidgetDefinition.unicodeStringListTag.tagHandle.value,
-                                                "unicode_string_list")
+                unicodeStringsData = getTagData(
+                                         childWidgetDefinition.unicodeStringListTag.tagHandle.value,
+                                         "unicode_string_list")
                 activeWidgetDefinition = childWidgetDefinition
             end
         end
@@ -304,8 +300,8 @@ function core.setStringToWidget(text, widgetTarget, mask, maxCharacters, widgetD
     if not unicodeStringsData then
         local tagEntry = getTagEntry(widgetTagId)
         local tagPath = tagEntry and tagEntry.path or tostring(widgetTagId)
-        --error("No unicodeStringList found for widgetDefinition " .. tagPath)
-        logger.error("No unicodeStringList found for widgetDefinition " .. tagPath)
+        logger.error("No unicode string list for \"{}\" " .. tagPath)
+        -- assert(unicodeStringsData)
         return
     end
 
@@ -337,14 +333,14 @@ function core.setStringToWidget(text, widgetTarget, mask, maxCharacters, widgetD
         local char = text:sub(i, i)
         local byte = string.byte(char) or string.byte("?")
         local currentCharAddress = stringAddress + (i - 1) * 0x2
-        write_dword(currentCharAddress, byte)
+        balltze.memory.writeInt32(currentCharAddress, byte)
         if i == #text then
-            write_dword(currentCharAddress + 0x2, 0x0)
+            balltze.memory.writeInt32(currentCharAddress + 0x2, 0x0)
         end
     end
 
     if #text == 0 then
-        write_dword(stringAddress, 0)
+        balltze.memory.writeInt32(stringAddress, 0)
     end
 end
 
